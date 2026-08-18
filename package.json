@@ -1,0 +1,71 @@
+{
+  "name": "steam-bg-to-widecover",
+  "productName": "Steam Wide Cover",
+  "version": "1.1.0",
+  "description": "Set each Steam game's Background (hero) image as its Wide Cover (landscape capsule).",
+  "author": "steam-bg-to-widecover",
+  "type": "module",
+  "main": "electron/main.js",
+  "license": "MIT",
+  "bin": {
+    "steam-bg-to-widecover": "./steam-bg-to-widecover.js"
+  },
+  "scripts": {
+    "start": "electron .",
+    "cli": "node steam-bg-to-widecover.js",
+    "apply": "node steam-bg-to-widecover.js --apply",
+    "dist": "node scripts/build.mjs",
+    "dist:mac": "node scripts/build.mjs --mac",
+    "dist:win": "node scripts/build.mjs --win"
+  },
+  "devDependencies": {
+    "electron": "^41.7.1",
+    "electron-builder": "^26.15.3"
+  },
+  "build": {
+    "appId": "com.steamwidecover.app",
+    "productName": "Steam Wide Cover",
+    "artifactName": "${productName}-${version}-${arch}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "src/**/*",
+      "ui/**/*",
+      "steam-bg-to-widecover.js",
+      "package.json"
+    ],
+    "asar": false,
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["arm64", "x64"]
+        }
+      ],
+      "category": "public.app-category.utilities",
+      "darkModeSupport": true
+    },
+    "dmg": {
+      "backgroundColor": "#0e1520"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false
+    },
+    "linux": {
+      "target": ["AppImage"],
+      "category": "Utility"
+    }
+  }
+}
