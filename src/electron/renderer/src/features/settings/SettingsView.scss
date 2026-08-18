@@ -1,0 +1,27 @@
+.settings-view {
+  flex: 1;
+  min-height: 0;
+  padding: calc(var(--header-height) + 16px) 16px 16px;
+}
+
+.input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+
+  input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+
+  button { flex: none; }
+}
+
+.hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+
+  &.bad { color: var(--error); }
+}

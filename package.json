@@ -5,38 +5,65 @@
   "description": "Set each Steam game's Background (hero) image as its Wide Cover (landscape capsule).",
   "author": "steam-bg-to-widecover",
   "type": "module",
-  "main": "electron/main.js",
+  "main": "dist-electron/main.cjs",
   "license": "MIT",
   "bin": {
     "steam-bg-to-widecover": "./steam-bg-to-widecover.js"
   },
   "scripts": {
-    "start": "electron .",
-    "cli": "node steam-bg-to-widecover.js",
-    "apply": "node steam-bg-to-widecover.js --apply",
-    "dist": "node scripts/build.mjs",
-    "dist:mac": "node scripts/build.mjs --mac",
-    "dist:win": "node scripts/build.mjs --win"
+    "start": "node scripts/electron-dev.mjs",
+    "cli": "tsx src/cli.ts",
+    "apply": "tsx src/cli.ts --apply",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.renderer.json && tsc -p tsconfig.tests.json",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "electron:build": "node scripts/build-electron.mjs",
+    "electron:dev": "node scripts/electron-dev.mjs",
+    "sync-version": "node scripts/sync-version.mjs",
+    "tag": "node scripts/release.mjs tag",
+    "push": "node scripts/release.mjs push",
+    "tag_and_push": "node scripts/release.mjs tag_and_push",
+    "dist": "npm run sync-version && npm run electron:build && electron-builder",
+    "dist:mac": "npm run sync-version && npm run electron:build && electron-builder --mac",
+    "dist:win": "npm run sync-version && npm run electron:build && electron-builder --win",
+    "dist:dir": "npm run sync-version && npm run electron:build && electron-builder --dir"
   },
   "devDependencies": {
-    "electron": "^41.7.1",
-    "electron-builder": "^26.15.3"
+    "@biomejs/biome": "2.5.4",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.3",
+    "electron": "^42.5.0",
+    "electron-builder": "^26.15.3",
+    "esbuild": "^0.28.1",
+    "overlayscrollbars": "^2.16.0",
+    "overlayscrollbars-react": "^0.5.6",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "sass-embedded": "^1.100.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vite": "^8.1.3",
+    "vitest": "^4.1.9"
   },
   "build": {
     "appId": "com.steamwidecover.app",
     "productName": "Steam Wide Cover",
     "artifactName": "${productName}-${version}-${arch}.${ext}",
     "directories": {
-      "output": "dist"
+      "output": "release"
     },
     "files": [
-      "electron/**/*",
-      "src/**/*",
-      "ui/**/*",
-      "steam-bg-to-widecover.js",
+      "dist-electron/**/*",
       "package.json"
     ],
-    "asar": false,
+    "asarUnpack": [
+      "dist-electron/worker.cjs"
+    ],
     "mac": {
       "target": [
         {
@@ -48,7 +75,7 @@
       "darkModeSupport": true
     },
     "dmg": {
-      "backgroundColor": "#0e1520"
+      "backgroundColor": "#0d1117"
     },
     "win": {
       "target": [

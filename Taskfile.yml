@@ -1,0 +1,20 @@
+version: '3'
+
+# Loads GITHUB_TOKEN for `task push` from a gitignored .env file (see .env.example).
+dotenv: ['.env']
+
+tasks:
+  tag:
+    desc: 'Bump version, commit, and create the git tag — task tag -- 0.7.0'
+    cmds:
+      - node scripts/release.mjs tag {{.CLI_ARGS}}
+
+  push:
+    desc: Push main and the latest release tag (HTTPS token push when GITHUB_TOKEN is set)
+    cmds:
+      - node scripts/release.mjs push {{.CLI_ARGS}}
+
+  tag_and_push:
+    desc: 'Tag and push in one step — task tag_and_push -- 0.7.0'
+    cmds:
+      - node scripts/release.mjs tag_and_push {{.CLI_ARGS}}

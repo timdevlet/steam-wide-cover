@@ -1,18 +1,113 @@
-// src/core.js
+// Shared logic for "replace each Steam game's wide cover with its background
+// (hero) image". Used by the CLI (`src/cli.ts`) and the Electron app.
 //
-// All of the logic for "replace each Steam game's wide cover with its background
-// (hero) image". Shared by the CLI (steam-bg-to-widecover.js) and the Electron app.
-//
-// Zero dependencies — only Node's built-in fs/path/os modules.
+// Zero runtime dependencies — only Node's built-in fs/path/os modules.
 
 import fs from "node:fs";
-import path from "node:path";
 import os from "node:os";
+import path from "node:path";
 
 export class UserError extends Error {}
 
+export type SourceKind = "cache-hero" | "custom-hero" | "folder-cover";
+export type PlanAction = "write" | "overwrite" | "skip-existing" | "skip-same" | "skip-format";
+export type LogLevel = "info" | "item" | "warn" | "error" | "success";
+
+export interface RunOpts {
+  apply?: boolean;
+  steam?: string | null;
+  account?: string | null;
+  allAccounts?: boolean;
+  game?: string | null;
+  skipExisting?: boolean;
+  coversDir?: string | null;
+}
+
+export interface BackgroundSource {
+  file: string;
+  kind: SourceKind;
+}
+
+export interface PlanItem {
+  appid: string;
+  name: string | null;
+  src: BackgroundSource;
+  dest: string;
+  existing: string[];
+  action: PlanAction;
+}
+
+export interface AccountPlan {
+  accountId: string;
+  gridDir: string;
+  items: PlanItem[];
+  unmatchedCovers: string[];
+}
+
+export interface ExecuteResult {
+  written: number;
+  skipped: number;
+  backedUp: number;
+  backupDir: string | null;
+  errors: { appid: string; message: string }[];
+}
+
+export interface RunHooks {
+  onLog?: (message: string, level: LogLevel) => void;
+  onProgress?: (p: { done: number; total: number; appid: string }) => void;
+}
+
+export interface BackupInfo {
+  name: string;
+  dir: string;
+  fileCount: number;
+  createdAt: string;
+}
+
+export interface RestoreItem {
+  appid: string;
+  file: string;
+  replaces: string[];
+}
+
+export interface RestoreResult {
+  restored: number;
+  removed: number;
+  errors: string[];
+  items: RestoreItem[];
+}
+
+export interface AccountRun {
+  accountId: string;
+  gridDir: string;
+  items: PlanItem[];
+  unmatchedCovers: string[];
+  result: ExecuteResult;
+}
+
+export interface RunResult {
+  steamRoot: string;
+  accounts: string[];
+  plans: AccountRun[];
+  totals: { written: number; skipped: number; backedUp: number };
+  backupDirs: string[];
+  errors: ExecuteResult["errors"];
+}
+
+export interface GridIndex {
+  heroes: Map<string, string>;
+  covers: Map<string, string[]>;
+}
+
+export interface AccountInfo {
+  id: string;
+  label: string | null;
+  gridDir: string;
+  backups: { name: string; fileCount: number }[];
+}
+
 // Extensions we recognise when looking for a source background.
-export const IMAGE_EXTS = [".png", ".jpg", ".jpeg", ".webp", ".tga", ".bmp"];
+export const IMAGE_EXTS = [".png", ".jpg", ".jpeg", ".webp", ".tga", ".bmp"] as const;
 
 // Extensions Steam actually loads from the grid folder. Copying anything else in
 // produces a file Steam silently ignores, so those sources are skipped instead.
@@ -20,20 +115,34 @@ const STEAM_READABLE_EXTS = new Set([".png", ".jpg", ".jpeg"]);
 
 export const BACKUP_PREFIX = "_widecover_backup_";
 
-export function isDir(p) {
-  try { return fs.statSync(p).isDirectory(); } catch { return false; }
+export function isDir(p: string): boolean {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
-export function isFile(p) {
-  try { return fs.statSync(p).isFile(); } catch { return false; }
+export function isFile(p: string): boolean {
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
 }
 
-export function isImage(name) {
-  return IMAGE_EXTS.includes(path.extname(name).toLowerCase());
+export function isImage(name: string): boolean {
+  return (IMAGE_EXTS as readonly string[]).includes(path.extname(name).toLowerCase());
 }
 
-function readdirSafe(dir, options) {
-  try { return fs.readdirSync(dir, options); } catch { return []; }
+function readdirSafe(dir: string): string[];
+function readdirSafe(dir: string, options: { withFileTypes: true }): fs.Dirent[];
+function readdirSafe(dir: string, options?: { withFileTypes?: boolean }): string[] | fs.Dirent[] {
+  try {
+    return fs.readdirSync(dir, options as { withFileTypes: true });
+  } catch {
+    return [];
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -62,7 +171,7 @@ export function candidateSteamRoots() {
   ];
 }
 
-export function findSteamRoot(override) {
+export function findSteamRoot(override?: string | null): string | null {
   if (override) {
     if (!isDir(override)) throw new UserError(`Steam path does not exist or is not a directory: ${override}`);
     return override;
@@ -73,7 +182,7 @@ export function findSteamRoot(override) {
   return null;
 }
 
-export function gridDirFor(steamRoot, accountId) {
+export function gridDirFor(steamRoot: string, accountId: string): string {
   return path.join(steamRoot, "userdata", accountId, "config", "grid");
 }
 
@@ -82,7 +191,7 @@ export function gridDirFor(steamRoot, accountId) {
 // ---------------------------------------------------------------------------
 
 // A real userdata account folder is a numeric Steam3 account id.
-export function listAccounts(steamRoot) {
+export function listAccounts(steamRoot: string): string[] {
   const userdata = path.join(steamRoot, "userdata");
   if (!isDir(userdata)) return [];
   return readdirSafe(userdata, { withFileTypes: true })
@@ -93,16 +202,23 @@ export function listAccounts(steamRoot) {
 
 // Best-effort persona name for an account, read from its localconfig.vdf.
 // Purely cosmetic — used to label the account picker in the GUI.
-export function accountLabel(steamRoot, accountId) {
+export function accountLabel(steamRoot: string, accountId: string): string | null {
   const cfg = path.join(steamRoot, "userdata", accountId, "config", "localconfig.vdf");
   if (!isFile(cfg)) return null;
-  let text;
-  try { text = fs.readFileSync(cfg, "utf8"); } catch { return null; }
+  let text: string;
+  try {
+    text = fs.readFileSync(cfg, "utf8");
+  } catch {
+    return null;
+  }
   const m = text.match(/"PersonaName"\s+"((?:[^"\\]|\\.)*)"/i);
-  return m ? unescapeVdf(m[1]) : null;
+  return m?.[1] ? unescapeVdf(m[1]) : null;
 }
 
-export function resolveAccounts(steamRoot, opts) {
+export function resolveAccounts(
+  steamRoot: string,
+  opts: { account?: string | null; allAccounts?: boolean },
+): string[] {
   const all = listAccounts(steamRoot);
   if (all.length === 0) throw new UserError(`No userdata accounts found under ${path.join(steamRoot, "userdata")}.`);
 
@@ -128,12 +244,15 @@ export function resolveAccounts(steamRoot, opts) {
 
 // appcache/librarycache is account-independent and can hold thousands of entries,
 // so it is scanned once per Steam root and reused for every account.
-const cacheHeroCache = new Map();
+const cacheHeroCache = new Map<string, Map<string, string>>();
 
-export function discoverCacheHeroes(steamRoot, { refresh = false } = {}) {
-  if (!refresh && cacheHeroCache.has(steamRoot)) return cacheHeroCache.get(steamRoot);
+export function discoverCacheHeroes(
+  steamRoot: string,
+  { refresh = false }: { refresh?: boolean } = {},
+): Map<string, string> {
+  if (!refresh && cacheHeroCache.has(steamRoot)) return cacheHeroCache.get(steamRoot)!;
 
-  const heroes = new Map(); // appid -> file
+  const heroes = new Map<string, string>(); // appid -> file
   const cacheDir = path.join(steamRoot, "appcache", "librarycache");
   for (const entry of readdirSafe(cacheDir, { withFileTypes: true })) {
     if (entry.isDirectory() && /^\d+$/.test(entry.name)) {
@@ -149,7 +268,7 @@ export function discoverCacheHeroes(steamRoot, { refresh = false } = {}) {
     } else if (entry.isFile()) {
       // Older layout: librarycache/<appid>_library_hero.jpg
       const m = entry.name.match(/^(\d+)_library_hero\.(png|jpg|jpeg|webp|tga|bmp)$/i);
-      if (m && !heroes.has(m[1])) heroes.set(m[1], path.join(cacheDir, entry.name));
+      if (m?.[1] && !heroes.has(m[1])) heroes.set(m[1], path.join(cacheDir, entry.name));
     }
   }
 
@@ -164,21 +283,22 @@ export function clearCaches() {
 // One pass over the grid folder, indexing both the custom heroes we can read from
 // (<appid>_hero.<ext>) and the wide covers we would be replacing (<appid>.<ext>).
 // Doing this once avoids re-reading the directory for every game in the library.
-export function readGridIndex(gridDir) {
-  const heroes = new Map();       // appid -> file
-  const covers = new Map();       // appid -> [file, ...]
+export function readGridIndex(gridDir: string): GridIndex {
+  const heroes = new Map<string, string>(); // appid -> file
+  const covers = new Map<string, string[]>(); // appid -> [file, ...]
   for (const entry of readdirSafe(gridDir, { withFileTypes: true })) {
     if (!entry.isFile() || !isImage(entry.name)) continue;
     const full = path.join(gridDir, entry.name);
     const hero = entry.name.match(/^(\d+)_hero\.(png|jpg|jpeg|webp|tga|bmp)$/i);
-    if (hero) {
+    if (hero?.[1]) {
       if (!heroes.has(hero[1])) heroes.set(hero[1], full);
       continue;
     }
     const base = path.basename(entry.name, path.extname(entry.name));
     if (/^\d+$/.test(base)) {
-      if (!covers.has(base)) covers.set(base, []);
-      covers.get(base).push(full);
+      const list = covers.get(base) ?? [];
+      list.push(full);
+      covers.set(base, list);
     }
   }
   return { heroes, covers };
@@ -186,9 +306,13 @@ export function readGridIndex(gridDir) {
 
 // Build appid -> { file, kind } for every game with a background available.
 // The official cached hero wins; a custom grid hero fills the gaps.
-export function discoverBackgrounds(steamRoot, gridDir, gridIndex) {
+export function discoverBackgrounds(
+  steamRoot: string,
+  gridDir: string,
+  gridIndex?: GridIndex,
+): Map<string, BackgroundSource> {
   const index = gridIndex || readGridIndex(gridDir);
-  const sources = new Map();
+  const sources = new Map<string, BackgroundSource>();
   for (const [appid, file] of discoverCacheHeroes(steamRoot)) {
     sources.set(appid, { file, kind: "cache-hero" });
   }
@@ -202,9 +326,12 @@ export function discoverBackgrounds(steamRoot, gridDir, gridIndex) {
 // of the maximal digit groups in its name equals a known appid (so "portal2-1222140"
 // matches 1222140, not the stray "2"). Returns the matched covers keyed by appid
 // plus the names of any images that matched no game in the library.
-export function discoverFolderCovers(coversDir, known) {
-  const covers = new Map(); // appid -> { file, name }
-  const unmatched = [];
+export function discoverFolderCovers(
+  coversDir: string,
+  known: Set<string>,
+): { covers: Map<string, { file: string; name: string }>; unmatched: string[] } {
+  const covers = new Map<string, { file: string; name: string }>();
+  const unmatched: string[] = [];
   for (const entry of readdirSafe(coversDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     if (!entry.isFile() || !isImage(entry.name)) continue;
     const groups = (path.basename(entry.name, path.extname(entry.name)).match(/\d+/g) || [])
@@ -219,8 +346,8 @@ export function discoverFolderCovers(coversDir, known) {
 
 // Every digit group appearing in a covers folder's filenames — used to widen the
 // set of appids we look names up for before we know which ones are real.
-export function coversFolderAppidCandidates(coversDir) {
-  const out = new Set();
+export function coversFolderAppidCandidates(coversDir: string): Set<string> {
+  const out = new Set<string>();
   for (const entry of readdirSafe(coversDir, { withFileTypes: true })) {
     if (!entry.isFile() || !isImage(entry.name)) continue;
     for (const g of path.basename(entry.name, path.extname(entry.name)).match(/\d+/g) || []) out.add(g);
@@ -233,12 +360,12 @@ export function coversFolderAppidCandidates(coversDir) {
 // ---------------------------------------------------------------------------
 
 // VDF/ACF strings escape backslash and double-quote with a backslash.
-function unescapeVdf(s) {
+function unescapeVdf(s: string): string {
   return s.replace(/\\(["\\])/g, "$1");
 }
 
 // Find the steamapps directory inside a Steam library path (case variants).
-function steamappsDir(libraryPath) {
+function steamappsDir(libraryPath: string): string | null {
   for (const variant of ["steamapps", "SteamApps"]) {
     const p = path.join(libraryPath, variant);
     if (isDir(p)) return p;
@@ -248,7 +375,7 @@ function steamappsDir(libraryPath) {
 
 // Read every Steam library path from libraryfolders.vdf (new + old layouts),
 // always including the primary Steam root itself.
-export function listLibraryPaths(steamRoot) {
+export function listLibraryPaths(steamRoot: string): string[] {
   const paths = new Set([steamRoot]);
   const candidates = [
     path.join(steamRoot, "steamapps", "libraryfolders.vdf"),
@@ -256,11 +383,15 @@ export function listLibraryPaths(steamRoot) {
   ];
   for (const vdf of candidates) {
     if (!isFile(vdf)) continue;
-    let text;
-    try { text = fs.readFileSync(vdf, "utf8"); } catch { continue; }
+    let text: string;
+    try {
+      text = fs.readFileSync(vdf, "utf8");
+    } catch {
+      continue;
+    }
     const re = /"path"\s+"((?:[^"\\]|\\.)*)"/g;
-    let m;
-    while ((m = re.exec(text)) !== null) paths.add(unescapeVdf(m[1]));
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) paths.add(unescapeVdf(m[1] ?? ""));
     break; // first existing file wins
   }
   return [...paths];
@@ -268,18 +399,22 @@ export function listLibraryPaths(steamRoot) {
 
 // Build appid -> display name by parsing appmanifest_<appid>.acf across every
 // library. ACF is a simple VDF: we pull the first "name" value out of each file.
-export function discoverGameNames(steamRoot) {
-  const names = new Map();
+export function discoverGameNames(steamRoot: string): Map<string, string> {
+  const names = new Map<string, string>();
   for (const lib of listLibraryPaths(steamRoot)) {
     const dir = steamappsDir(lib);
     if (!dir) continue;
     for (const entry of readdirSafe(dir)) {
       const m = entry.match(/^appmanifest_(\d+)\.acf$/i);
-      if (!m || names.has(m[1])) continue;
-      let text;
-      try { text = fs.readFileSync(path.join(dir, entry), "utf8"); } catch { continue; }
+      if (!m?.[1] || names.has(m[1])) continue;
+      let text: string;
+      try {
+        text = fs.readFileSync(path.join(dir, entry), "utf8");
+      } catch {
+        continue;
+      }
       const nm = text.match(/"name"\s+"((?:[^"\\]|\\.)*)"/i);
-      if (nm) names.set(m[1], unescapeVdf(nm[1]));
+      if (nm?.[1]) names.set(m[1], unescapeVdf(nm[1]));
     }
   }
   return names;
@@ -298,18 +433,30 @@ export function discoverGameNames(steamRoot) {
 //   inline null-terminated key strings.
 //   each app entry: appid uint32 (0 = EOF), size uint32 (bytes of the rest of the
 //   entry), fixed fields, then a binary KeyValues blob whose root key is "appinfo".
-export function discoverAppInfoNames(steamRoot, wantedAppids, onWarn) {
-  const names = new Map();
+export function discoverAppInfoNames(
+  steamRoot: string,
+  wantedAppids: Set<string> | null | undefined,
+  onWarn?: (message: string) => void,
+): Map<string, string> {
+  const names = new Map<string, string>();
   if (!wantedAppids || wantedAppids.size === 0) return names;
   const file = path.join(steamRoot, "appcache", "appinfo.vdf");
   if (!isFile(file)) return names;
 
-  let buf;
-  try { buf = fs.readFileSync(file); } catch { return names; }
+  let buf: Buffer;
+  try {
+    buf = fs.readFileSync(file);
+  } catch {
+    return names;
+  }
 
   const cur = { p: 0 };
-  const u32 = () => { const v = buf.readUInt32LE(cur.p); cur.p += 4; return v; };
-  const readCString = () => {
+  const u32 = (): number => {
+    const v = buf.readUInt32LE(cur.p);
+    cur.p += 4;
+    return v;
+  };
+  const readCString = (): string => {
     let end = buf.indexOf(0, cur.p);
     if (end < 0) end = buf.length;
     const s = buf.toString("utf8", cur.p, end);
@@ -326,9 +473,10 @@ export function discoverAppInfoNames(steamRoot, wantedAppids, onWarn) {
     u32(); // universe
 
     // v41 (0x07564429): keys are indices into a string table stored elsewhere in the file.
-    let strings = null;
+    let strings: string[] | null = null;
     if (magic === 0x07564429) {
-      const tableOffset = Number(buf.readBigInt64LE(cur.p)); cur.p += 8;
+      const tableOffset = Number(buf.readBigInt64LE(cur.p));
+      cur.p += 8;
       const save = cur.p;
       cur.p = tableOffset;
       const count = u32();
@@ -336,23 +484,38 @@ export function discoverAppInfoNames(steamRoot, wantedAppids, onWarn) {
       for (let i = 0; i < count; i++) strings[i] = readCString();
       cur.p = save;
     }
-    const hasStringTable = strings !== null;
+    const table = strings;
     const fixedHeader = magic >= 0x07564428 ? 60 : 40; // bytes between `size` and the KV blob
-    const readKey = hasStringTable ? () => strings[u32()] : readCString;
+    const readKey = (): string => (table ? (table[u32()] ?? "") : readCString());
+
+    type KvObject = { [key: string]: KvObject | string | undefined };
 
     // Read the body of a binary KeyValues object: [type, key, value]* until the 0x08 marker.
-    const parseObject = () => {
-      const obj = {};
+    const parseObject = (): KvObject => {
+      const obj: KvObject = {};
       for (;;) {
         const type = buf[cur.p++];
-        if (type === 0x08) break;            // end of object
+        if (type === 0x08) break; // end of object
         const key = readKey();
         switch (type) {
-          case 0x00: obj[key] = parseObject(); break;            // nested object
-          case 0x01: obj[key] = readCString(); break;            // string
-          case 0x02: case 0x03: case 0x04: case 0x06: cur.p += 4; break; // int32/float/color/ptr
-          case 0x07: case 0x0a: cur.p += 8; break;               // uint64 / int64
-          default: throw new Error(`unknown KV type 0x${type.toString(16)}`);
+          case 0x00:
+            obj[key] = parseObject();
+            break; // nested object
+          case 0x01:
+            obj[key] = readCString();
+            break; // string
+          case 0x02:
+          case 0x03:
+          case 0x04:
+          case 0x06:
+            cur.p += 4;
+            break; // int32/float/color/ptr
+          case 0x07:
+          case 0x0a:
+            cur.p += 8;
+            break; // uint64 / int64
+          default:
+            throw new Error(`unknown KV type 0x${type?.toString(16)}`);
         }
       }
       return obj;
@@ -360,7 +523,7 @@ export function discoverAppInfoNames(steamRoot, wantedAppids, onWarn) {
 
     while (cur.p + 8 <= buf.length) {
       const appid = u32();
-      if (appid === 0) break;                // EOF marker
+      if (appid === 0) break; // EOF marker
       const size = u32();
       const nextEntry = cur.p + size;
       if (nextEntry < cur.p || nextEntry > buf.length) break; // corrupt
@@ -369,25 +532,35 @@ export function discoverAppInfoNames(steamRoot, wantedAppids, onWarn) {
       if (wantedAppids.has(id)) {
         try {
           cur.p += fixedHeader;
-          if (buf[cur.p++] === 0x00) {        // root node is the "appinfo" object
-            readKey();                        // consume root key ("appinfo")
+          if (buf[cur.p++] === 0x00) {
+            // root node is the "appinfo" object
+            readKey(); // consume root key ("appinfo")
             const info = parseObject();
-            const name = info && info.common && info.common.name;
+            const common = info.common;
+            const name = common && typeof common === "object" ? common.name : undefined;
             if (typeof name === "string" && name) names.set(id, name);
           }
-        } catch { /* skip this app, keep going */ }
+        } catch {
+          /* skip this app, keep going */
+        }
       }
 
-      cur.p = nextEntry;                      // resync regardless of parse outcome
+      cur.p = nextEntry; // resync regardless of parse outcome
     }
-  } catch { /* return whatever we collected */ }
+  } catch {
+    /* return whatever we collected */
+  }
 
   return names;
 }
 
 // Resolve display names for the appids we are about to touch. Installed-game names
 // win; appinfo.vdf fills the gaps for games that aren't installed.
-export function resolveNames(steamRoot, wantedAppids, onWarn) {
+export function resolveNames(
+  steamRoot: string,
+  wantedAppids: Set<string>,
+  onWarn?: (message: string) => void,
+): Map<string, string> {
   const names = discoverGameNames(steamRoot);
   for (const [id, nm] of discoverAppInfoNames(steamRoot, wantedAppids, onWarn)) {
     if (!names.has(id)) names.set(id, nm);
@@ -399,15 +572,20 @@ export function resolveNames(steamRoot, wantedAppids, onWarn) {
 // Planning
 // ---------------------------------------------------------------------------
 
-export function timestamp(d = new Date()) {
+export function timestamp(d = new Date()): string {
   // Avoid Date formatting locale issues; produce YYYYMMDD-HHMMSS.
   const p = (n, w = 2) => String(n).padStart(w, "0");
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
-const sameFile = (a, b) => path.resolve(a) === path.resolve(b);
+const sameFile = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b);
 
-export function planAccount(steamRoot, accountId, opts, names) {
+export function planAccount(
+  steamRoot: string,
+  accountId: string,
+  opts: RunOpts,
+  names?: Map<string, string> | null,
+): AccountPlan {
   const gridDir = gridDirFor(steamRoot, accountId);
   const gridIndex = readGridIndex(gridDir);
   const sources = discoverBackgrounds(steamRoot, gridDir, gridIndex);
@@ -415,7 +593,7 @@ export function planAccount(steamRoot, accountId, opts, names) {
   // A folder of wide backgrounds (if given) is the highest-priority source: a match
   // there overrides any hero art, and can introduce a wide cover for a library game
   // that has no hero at all (the known set spans heroes + installed games).
-  let unmatchedCovers = [];
+  let unmatchedCovers: string[] = [];
   if (opts.coversDir) {
     const known = new Set([...sources.keys(), ...(names ? names.keys() : [])]);
     const { covers, unmatched } = discoverFolderCovers(opts.coversDir, known);
@@ -431,14 +609,15 @@ export function planAccount(steamRoot, accountId, opts, names) {
     appids = appids.filter((id) => id === wanted);
   }
 
-  const items = [];
+  const items: PlanItem[] = [];
   for (const appid of appids) {
     const src = sources.get(appid);
+    if (!src) continue;
     const srcExt = path.extname(src.file).toLowerCase();
     const dest = path.join(gridDir, `${appid}${srcExt}`);
     const existing = gridIndex.covers.get(appid) || [];
 
-    let action;
+    let action: PlanAction;
     if (!STEAM_READABLE_EXTS.has(srcExt)) {
       // Steam would ignore the file, so writing it only litters the grid folder.
       action = "skip-format";
@@ -466,10 +645,16 @@ export function planAccount(steamRoot, accountId, opts, names) {
   return { accountId, gridDir, items, unmatchedCovers };
 }
 
-export const ACTIONS = ["write", "overwrite", "skip-existing", "skip-same", "skip-format"];
+export const ACTIONS: PlanAction[] = [
+  "write",
+  "overwrite",
+  "skip-existing",
+  "skip-same",
+  "skip-format",
+];
 
-export function countActions(items) {
-  const counts = Object.fromEntries(ACTIONS.map((a) => [a, 0]));
+export function countActions(items: PlanItem[]): Record<PlanAction, number> {
+  const counts = Object.fromEntries(ACTIONS.map((a) => [a, 0])) as Record<PlanAction, number>;
   for (const it of items) counts[it.action]++;
   return counts;
 }
@@ -480,7 +665,7 @@ export function countActions(items) {
 
 // Copy a file without leaving a half-written destination behind: write to a temp
 // name in the same directory, then rename into place.
-function copyAtomic(src, dest) {
+function copyAtomic(src: string, dest: string): void {
   const tmp = `${dest}.tmp-${process.pid}-${Date.now()}`;
   try {
     fs.copyFileSync(src, tmp);
@@ -491,9 +676,9 @@ function copyAtomic(src, dest) {
   }
 }
 
-export function executeAccount(plan, opts, hooks = {}) {
+export function executeAccount(plan: AccountPlan, opts: RunOpts, hooks: RunHooks = {}): ExecuteResult {
   const { onProgress, onLog } = hooks;
-  const result = { written: 0, skipped: 0, backedUp: 0, backupDir: null, errors: [] };
+  const result: ExecuteResult = { written: 0, skipped: 0, backedUp: 0, backupDir: null, errors: [] };
   if (!opts.apply) return result;
 
   const backupDir = path.join(plan.gridDir, `${BACKUP_PREFIX}${timestamp()}`);
@@ -510,7 +695,7 @@ export function executeAccount(plan, opts, hooks = {}) {
 
     // Anything that fails is reported and skipped; one unreadable file must not
     // abort the whole run, and a failed write must not lose the old cover.
-    const moved = [];
+    const moved: [string, string][] = [];
     try {
       fs.mkdirSync(plan.gridDir, { recursive: true });
 
@@ -530,10 +715,15 @@ export function executeAccount(plan, opts, hooks = {}) {
       result.backedUp += moved.length;
     } catch (err) {
       for (const [from, to] of moved.reverse()) {
-        try { fs.renameSync(to, from); } catch { /* leave it in the backup folder */ }
+        try {
+          fs.renameSync(to, from);
+        } catch {
+          /* leave it in the backup folder */
+        }
       }
-      result.errors.push({ appid: item.appid, message: err.message });
-      onLog?.(`  FAILED  appid ${item.appid}: ${err.message}`, "error");
+      const message = err instanceof Error ? err.message : String(err);
+      result.errors.push({ appid: item.appid, message });
+      onLog?.(`  FAILED  appid ${item.appid}: ${message}`, "error");
     }
 
     onProgress?.({ done, total, appid: item.appid });
@@ -551,9 +741,9 @@ export function executeAccount(plan, opts, hooks = {}) {
 // ---------------------------------------------------------------------------
 
 // Every _widecover_backup_* folder for an account, newest first.
-export function listBackups(steamRoot, accountId) {
+export function listBackups(steamRoot: string, accountId: string): BackupInfo[] {
   const gridDir = gridDirFor(steamRoot, accountId);
-  const out = [];
+  const out: BackupInfo[] = [];
   for (const entry of readdirSafe(gridDir, { withFileTypes: true })) {
     if (!entry.isDirectory() || !entry.name.startsWith(BACKUP_PREFIX)) continue;
     const dir = path.join(gridDir, entry.name);
@@ -572,7 +762,12 @@ export function listBackups(steamRoot, accountId) {
 
 // Move a backup's files back into the grid folder, removing the wide covers we
 // wrote for those appids first (the replacement may use a different extension).
-export function restoreBackup(steamRoot, accountId, backupName, opts = {}) {
+export function restoreBackup(
+  steamRoot: string,
+  accountId: string,
+  backupName: string,
+  opts: { apply?: boolean } = {},
+): RestoreResult {
   if (!backupName || !backupName.startsWith(BACKUP_PREFIX) || backupName.includes("/") || backupName.includes("\\")) {
     throw new UserError(`Not a wide-cover backup folder name: ${backupName}`);
   }
@@ -587,7 +782,7 @@ export function restoreBackup(steamRoot, accountId, backupName, opts = {}) {
   if (files.length === 0) throw new UserError(`Backup folder has no images: ${backupDir}`);
 
   const gridIndex = readGridIndex(gridDir);
-  const result = { restored: 0, removed: 0, errors: [], items: [] };
+  const result: RestoreResult = { restored: 0, removed: 0, errors: [], items: [] };
 
   for (const name of files) {
     const appid = path.basename(name, path.extname(name));
@@ -602,7 +797,8 @@ export function restoreBackup(steamRoot, accountId, backupName, opts = {}) {
       fs.renameSync(path.join(backupDir, name), path.join(gridDir, name));
       result.restored++;
     } catch (err) {
-      result.errors.push(`appid ${appid}: ${err.message}`);
+      const message = err instanceof Error ? err.message : String(err);
+      result.errors.push(`appid ${appid}: ${message}`);
     }
   }
 
@@ -616,7 +812,7 @@ export function restoreBackup(steamRoot, accountId, backupName, opts = {}) {
 // Orchestration
 // ---------------------------------------------------------------------------
 
-const ACTION_LABEL = {
+const ACTION_LABEL: Record<PlanAction, string> = {
   write: "write",
   overwrite: "overwrite",
   "skip-existing": "skip-existing",
@@ -624,8 +820,8 @@ const ACTION_LABEL = {
   "skip-format": "skip-format",
 };
 
-function formatPlanLines(plan) {
-  const lines = [];
+function formatPlanLines(plan: AccountPlan): [string, LogLevel][] {
+  const lines: [string, LogLevel][] = [];
   if (plan.items.length === 0) {
     lines.push(["  No games with a background (hero) image found.", "warn"]);
   } else {
@@ -660,7 +856,7 @@ function formatPlanLines(plan) {
 // line as it happens; the return value carries the structured plan for a UI.
 //
 // opts: { apply, steam, account, allAccounts, game, skipExisting, coversDir }
-export function run(opts, hooks = {}) {
+export function run(opts: RunOpts, hooks: RunHooks = {}): RunResult {
   const { onLog = () => {}, onProgress } = hooks;
   const log = (m, level = "info") => onLog(m, level);
 
@@ -695,10 +891,10 @@ export function run(opts, hooks = {}) {
   }
   const names = resolveNames(steamRoot, wanted, (m) => log(m, "warn"));
 
-  const plans = [];
+  const plans: AccountRun[] = [];
   const totals = { written: 0, skipped: 0, backedUp: 0 };
-  const backupDirs = [];
-  const errors = [];
+  const backupDirs: string[] = [];
+  const errors: ExecuteResult["errors"] = [];
 
   for (const accountId of accounts) {
     const plan = planAccount(steamRoot, accountId, opts, names);
