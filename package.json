@@ -1,7 +1,7 @@
 {
   "name": "steam-bg-to-widecover",
   "productName": "Steam Wide Cover",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Set each Steam game's Background (hero) image as its Wide Cover (landscape capsule).",
   "author": "steam-bg-to-widecover",
   "type": "module",
