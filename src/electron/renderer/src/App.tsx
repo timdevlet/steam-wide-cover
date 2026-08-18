@@ -32,8 +32,6 @@ export default function App() {
   const [steamOk, setSteamOk] = useState(false);
   const [accounts, setAccounts] = useState<AccountInfo[]>([]);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("Ready");
-  const [statusKind, setStatusKind] = useState("");
   const [runResult, setRunResult] = useState<RunResult | null>(null);
   const [restoreResult, setRestoreResult] = useState<{
     result: RestoreResult;
@@ -52,16 +50,12 @@ export default function App() {
   }, []);
 
   const detect = useCallback(async (steamPath: string, preferredAccount?: string) => {
-    setStatus("Looking for Steam…");
-    setStatusKind("busy");
     const res = await api.detectSteam(steamPath.trim() || null);
     if (!res.ok) {
       setSteamRoot(null);
       setAccounts([]);
       setSteamHint(res.error);
       setSteamOk(false);
-      setStatus("Steam not found");
-      setStatusKind("bad");
       return null;
     }
     setSteamRoot(res.steamRoot);
@@ -74,8 +68,6 @@ export default function App() {
       const next = await api.saveSettings({ account: wanted });
       if (next.ok) setSettings((s) => (s ? { ...s, account: wanted } : s));
     }
-    setStatus(res.accounts.length <= 1 ? "Ready" : `Ready — ${res.accounts.length} accounts found`);
-    setStatusKind("");
     return wanted || null;
   }, []);
 
@@ -83,14 +75,9 @@ export default function App() {
     async (s: AppSettings, apply: boolean) => {
       cancelled.current = false;
       setBusy(true);
-      setRunResult(null);
-      setRestoreResult(null);
       setProgress(apply ? { done: 0, total: 1 } : null);
       setLogs([]);
       logId.current = 0;
-      setView("logs");
-      setStatus(apply ? "Applying…" : "Scanning your library…");
-      setStatusKind("busy");
 
       const res = await api.run({
         apply,
@@ -107,26 +94,14 @@ export default function App() {
       setProgress(null);
 
       if (!res.ok) {
-        setStatus(res.error.split("\n")[0] ?? res.error);
-        setStatusKind("bad");
         appendLog(res.error, "error");
         return;
       }
 
       setRunResult(res.result);
-      setView("main");
-      const totals = res.result.totals;
-      const failed = res.result.errors.length;
-      if (failed) {
-        setStatus(`Finished with ${failed} failure(s) — see the Logs tab.`);
-        setStatusKind("bad");
-      } else if (apply) {
-        setStatus(`Done. Wrote ${totals.written} wide cover(s). Fully restart Steam to see them.`);
-        setStatusKind("good");
+      setRestoreResult(null);
+      if (res.result.errors.length === 0 && apply) {
         await detect(s.steamPath, s.account);
-      } else {
-        setStatus(`Preview complete — ${totals.written} new, see the plan below.`);
-        setStatusKind("");
       }
     },
     [appendLog, detect],
@@ -140,8 +115,7 @@ export default function App() {
       const account = await detect(saved.steamPath, saved.account);
       if (!saved.applyOnStartup || startupApplyStarted) return;
       if (!saved.allAccounts && !account) {
-        setStatus("Auto-apply skipped — no Steam account found.");
-        setStatusKind("bad");
+        appendLog("Auto-apply skipped — no Steam account found.", "error");
         return;
       }
       startupApplyStarted = true;
@@ -156,8 +130,6 @@ export default function App() {
         appendLog(msg.message, (msg.level as LogEntry["level"]) || "info");
       } else if (msg.type === "progress" && msg.total) {
         setProgress({ done: msg.done, total: msg.total });
-        setStatus(`Applying… ${msg.done}/${msg.total}`);
-        setStatusKind("busy");
       }
     });
   }, [appendLog]);
@@ -179,15 +151,11 @@ export default function App() {
     setBusy(false);
     setProgress(null);
     appendLog("\nCancelled.", "warn");
-    setStatus("Cancelled");
-    setStatusKind("bad");
   };
 
   const onRestore = async (name: string, apply: boolean) => {
     if (!settings || !steamRoot) return;
     setBusy(true);
-    setStatus(apply ? "Restoring…" : "Previewing restore…");
-    setStatusKind("busy");
     const res = await api.restoreBackup({
       steamRoot,
       accountId: settings.account,
@@ -196,21 +164,12 @@ export default function App() {
     });
     setBusy(false);
     if (!res.ok) {
-      setStatus(res.error);
-      setStatusKind("bad");
       appendLog(`Restore failed: ${res.error}`, "error");
       return;
     }
     setRestoreResult({ result: res.result, name, applied: apply });
     setRunResult(null);
-    if (apply) {
-      setStatus(`Restored ${res.result.restored} file(s). Restart Steam to see them.`);
-      setStatusKind("good");
-      await detect(settings.steamPath, settings.account);
-    } else {
-      setStatus(`${res.result.items.length} file(s) would be restored — confirm to proceed.`);
-      setStatusKind("busy");
-    }
+    if (apply) await detect(settings.steamPath, settings.account);
   };
 
   if (!settings) return null;
@@ -248,8 +207,6 @@ export default function App() {
           steamOk={steamOk}
           accounts={accounts}
           busy={busy}
-          status={status}
-          statusKind={statusKind}
           progress={progress}
           runResult={runResult}
           restoreResult={restoreResult}

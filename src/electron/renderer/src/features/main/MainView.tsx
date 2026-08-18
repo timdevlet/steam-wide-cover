@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ConfirmPopover } from "../../components/ConfirmPopover";
+import { ProgressButton } from "../../components/ProgressButton";
 import { SegmentedControl } from "../../components/SegmentedControl";
 import { SelectMenu } from "../../components/SelectMenu";
 import { StatusPill } from "../../components/StatusPill";
@@ -28,8 +29,6 @@ export function MainView({
   steamOk,
   accounts,
   busy,
-  status,
-  statusKind,
   progress,
   runResult,
   restoreResult,
@@ -45,8 +44,6 @@ export function MainView({
   steamOk: boolean;
   accounts: AccountInfo[];
   busy: boolean;
-  status: string;
-  statusKind: string;
   progress: { done: number; total: number } | null;
   runResult: RunResult | null;
   restoreResult: { result: RestoreResult; name: string; applied: boolean } | null;
@@ -81,29 +78,16 @@ export function MainView({
             options={MODE_OPTIONS}
             onChange={(v) => onMode(v === "apply")}
           />
-          {busy ? (
-            <button type="button" onClick={onCancel}>
-              Cancel
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="primary"
-              disabled={!steamRoot || accounts.length === 0}
-              onClick={onRun}
-            >
-              {settings.apply ? "Apply covers" : "Run preview"}
-            </button>
-          )}
+          <ProgressButton
+            active={busy}
+            progress={progress && progress.total > 0 ? progress.done / progress.total : 0}
+            indeterminate={busy && !progress}
+            disabled={!busy && (!steamRoot || accounts.length === 0)}
+            onClick={busy ? onCancel : onRun}
+          >
+            {busy ? "Cancel" : settings.apply ? "Apply covers" : "Run preview"}
+          </ProgressButton>
         </div>
-        {progress && (
-          <div className="progress">
-            <div
-              className="progress-bar"
-              style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }}
-            />
-          </div>
-        )}
       </section>
 
       <section className="results-card">
@@ -144,10 +128,6 @@ export function MainView({
           <p className="empty">Press Run preview to see what would change.</p>
         )}
       </section>
-
-      <footer className={`status-bar ${statusKind}`}>
-        <span>{status}</span>
-      </footer>
     </div>
   );
 }

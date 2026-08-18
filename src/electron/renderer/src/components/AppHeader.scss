@@ -34,6 +34,7 @@
 
   .header-actions {
     display: flex;
+    align-items: center;
     gap: 8px;
     min-width: 32px; /* reserve the slot so tabs/title don't shift when actions appear */
     justify-content: flex-end;

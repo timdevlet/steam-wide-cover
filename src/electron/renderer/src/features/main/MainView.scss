@@ -3,7 +3,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: calc(var(--header-height) + 14px) 16px 0;
+  padding: calc(var(--header-height) + 14px) 16px 16px;
   gap: 12px;
 }
 
@@ -30,7 +30,6 @@
   gap: 12px;
 
   .segmented { flex: 1; }
-  button.primary { min-width: 148px; }
 }
 
 .linkish {
@@ -43,19 +42,6 @@
   font-size: 12px;
 
   &:hover { text-decoration: underline; }
-}
-
-.progress {
-  height: 3px;
-  margin-top: 12px;
-  border-radius: 999px;
-  background: var(--bg);
-  overflow: hidden;
-}
-
-.progress-bar {
-  height: 100%;
-  background: var(--accent);
 }
 
 .results-card {
@@ -174,18 +160,4 @@ tbody tr.group td {
   padding: 32px 14px;
   color: var(--muted);
   text-align: center;
-}
-
-.status-bar {
-  flex: none;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  padding: 0 4px 10px;
-  color: var(--muted);
-  font-size: 12px;
-
-  &.bad { color: var(--error); }
-  &.good { color: var(--success); }
-  &.busy { color: var(--accent-hover); }
 }

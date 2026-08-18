@@ -1,0 +1,64 @@
+/* Apply / preview action: idle looks like a primary button; while running the track dims and
+   the accent fill grows from the left (or sweeps, when the total isn't known yet). */
+button.progress-button {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  min-width: 148px;
+
+  .progress-button-fill {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: var(--accent);
+    transform: scaleX(0);
+    transform-origin: left center;
+    opacity: 0;
+  }
+
+  .progress-button-label {
+    position: relative;
+    z-index: 1;
+  }
+
+  &.is-running {
+    background: color-mix(in srgb, var(--accent) 32%, var(--panel));
+
+    &:hover {
+      background: color-mix(in srgb, var(--accent) 32%, var(--panel));
+    }
+
+    .progress-button-fill {
+      opacity: 1;
+      transform: scaleX(var(--progress, 0));
+      transition: transform 180ms ease-out;
+    }
+  }
+
+  &.indeterminate .progress-button-fill {
+    right: auto;
+    width: 40%;
+    transform: none;
+    transform-origin: left center;
+    transition: none;
+    animation: progress-button-sweep 1.15s ease-in-out infinite;
+  }
+}
+
+@keyframes progress-button-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(250%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button.progress-button.is-running .progress-button-fill {
+    transition: none;
+  }
+
+  button.progress-button.indeterminate .progress-button-fill {
+    animation: none;
+    width: 100%;
+    opacity: 0.7;
+  }
+}
