@@ -3,14 +3,14 @@
 
 import { pathToFileURL } from "node:url";
 import {
-  UserError,
   findSteamRoot,
   listAccounts,
   listBackups,
+  type RunOpts,
   resolveAccounts,
   restoreBackup,
   run,
-  type RunOpts,
+  UserError,
 } from "./core.js";
 
 export interface CliOpts extends RunOpts {
@@ -19,7 +19,10 @@ export interface CliOpts extends RunOpts {
   help: boolean;
 }
 
-const VALUE_FLAGS: Record<string, keyof Pick<CliOpts, "steam" | "account" | "game" | "coversDir" | "restore">> = {
+const VALUE_FLAGS: Record<
+  string,
+  keyof Pick<CliOpts, "steam" | "account" | "game" | "coversDir" | "restore">
+> = {
   "--steam": "steam",
   "--account": "account",
   "--game": "game",

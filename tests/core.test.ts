@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ACTIONS, countActions, isImage, timestamp, type PlanItem } from "../src/core.js";
 import { parseArgs } from "../src/cli.js";
+import { ACTIONS, countActions, isImage, type PlanItem, timestamp } from "../src/core.js";
 
 describe("timestamp", () => {
   it("formats as YYYYMMDD-HHMMSS", () => {

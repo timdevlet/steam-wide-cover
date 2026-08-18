@@ -38,16 +38,20 @@ const steamAPI = {
   info: (): Promise<Result<AppInfo>> => ipcRenderer.invoke("app:info"),
   detectSteam: (steamPath: string | null): Promise<Result<SteamDetect>> =>
     ipcRenderer.invoke("steam:detect", steamPath),
-  pickFolder: (options?: { title?: string; defaultPath?: string }): Promise<Result<{ path: string | null }>> =>
-    ipcRenderer.invoke("dialog:pickFolder", options),
+  pickFolder: (options?: {
+    title?: string;
+    defaultPath?: string;
+  }): Promise<Result<{ path: string | null }>> => ipcRenderer.invoke("dialog:pickFolder", options),
   reveal: (target: string): Promise<Result<Record<string, never>>> =>
     ipcRenderer.invoke("shell:reveal", target),
-  run: (opts: RunOpts): Promise<Result<{ result: RunResult }>> => ipcRenderer.invoke("run:start", opts),
+  run: (opts: RunOpts): Promise<Result<{ result: RunResult }>> =>
+    ipcRenderer.invoke("run:start", opts),
   cancel: (): Promise<Result<{ cancelled: boolean }>> => ipcRenderer.invoke("run:cancel"),
   listBackups: (args: {
     steamRoot: string;
     accountId: string;
-  }): Promise<Result<{ backups: AccountInfo["backups"] }>> => ipcRenderer.invoke("backups:list", args),
+  }): Promise<Result<{ backups: AccountInfo["backups"] }>> =>
+    ipcRenderer.invoke("backups:list", args),
   restoreBackup: (args: {
     steamRoot: string;
     accountId: string;

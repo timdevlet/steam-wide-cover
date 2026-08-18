@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ConfirmPopover } from "../../components/ConfirmPopover";
-import { SelectMenu } from "../../components/SelectMenu";
 import { SegmentedControl } from "../../components/SegmentedControl";
+import { SelectMenu } from "../../components/SelectMenu";
 import { StatusPill } from "../../components/StatusPill";
 import { Truncate } from "../../components/Truncate";
 import type { AccountInfo, AppSettings, RestoreResult, RunResult } from "../../types";

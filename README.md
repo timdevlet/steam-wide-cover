@@ -5,32 +5,30 @@ Finds your Steam install and, for **every game in your library**, uses that game
 shown in the library grid & collections). In other words: *replace the wide cover
 with the background.*
 
-Ships as both a **desktop app** (Electron, dark theme, one screen, one button) and
-the original **zero-dependency CLI**. Both share the same logic in `src/core.js`.
+Ships as both a **desktop app** (Electron + React) and a CLI. Both share the same
+logic in `src/core.ts`.
 
 ## The app
 
 ```sh
-npm install     # only needed for the app; the CLI has no dependencies
-npm start
+npm install
+npm start          # Electron app with hot-reload
+npm run cli        # CLI (preview)
 ```
 
-Everything lives on one screen: Steam folder, account, optional single-game filter,
-optional folder of your own wide backgrounds, "skip existing", a Preview/Apply
-switch, and one **Run** button. Results show up as a table plus a full log, and a
-**Restore** control undoes any previous run.
+The app has three tabs: **Main** (preview/apply and the plan table), **Settings**
+(Steam folder, account, covers, launch at login), and **Logs**.
 
 - **Preview** is the default and writes nothing.
 - **Apply** writes the covers, backing up anything it replaces.
-- **Restore** needs two clicks: the first shows exactly what would be put back, the
-  second does it.
-- Settings are remembered between launches.
+- **Restore** on Main confirms before putting a backup back.
+- Settings (including "start at login") are remembered between launches.
 
 ### Building installers
 
 ```sh
-npm run dist:mac   # dist/Steam Wide Cover-<version>-<arch>.dmg
-npm run dist:win   # dist/Steam Wide Cover-<version>-x64.exe  (NSIS installer)
+npm run dist:mac   # release/Steam Wide Cover-<version>-<arch>.dmg
+npm run dist:win   # release/Steam Wide Cover-<version>-x64.exe  (NSIS installer)
 npm run dist       # whatever the current platform can produce
 ```
 
@@ -39,25 +37,22 @@ System Settings → Privacy & Security → Open Anyway). There's no custom app i
 so the default Electron one is used; drop a 512×512 `build/icon.png` in to change
 that.
 
-Two deliberate choices in the build config:
-
-- `asar: false` — the app forks `electron/worker.js` as a real file, which is
-  simplest when it isn't inside an archive.
-- `npm run dist` goes through `scripts/build.mjs`, which adds Node's
-  `--experimental-require-module` flag when the running Node is older than 22.12.
-  electron-builder 26 needs `require(esm)` support, which older versions lack.
+Versioning matches the tagged-release flow: `npm run tag 1.2.0` (or
+`npm run tag_and_push 1.2.0`) creates a git tag; CI builds installers and publishes
+a GitHub Release. `scripts/sync-version.mjs` copies that tag into `package.json`
+before packaging.
 
 ## The CLI
 
 ```sh
 # Preview — auto-detects Steam, prints what would change, writes nothing:
-node steam-bg-to-widecover.js
+npm run cli
 
 # Actually apply (existing wide covers are backed up first):
-node steam-bg-to-widecover.js --apply
+npm run cli -- --apply
 ```
 
-Requires Node.js 18+ and uses only the built-in `fs`/`path`/`os` modules.
+Requires Node.js 18+ (`tsx` runs the TypeScript CLI after `npm install`).
 
 ### Options
 
@@ -75,6 +70,17 @@ Requires Node.js 18+ and uses only the built-in `fs`/`path`/`os` modules.
 | `-h`, `--help` | Show help. |
 
 Then **fully restart Steam** to see the new wide covers.
+
+### Releases
+
+```sh
+npm run tag 1.2.0           # bump package.json, commit, create the git tag
+npm run push                # push main + the latest tag
+npm run tag_and_push 1.2.0  # both
+```
+
+Pushing a version tag runs CI, which typechecks, tests, builds macOS/Windows
+installers, and publishes them to a GitHub Release.
 
 ## How it works
 
@@ -127,7 +133,7 @@ shows as `(unknown)`; this is cosmetic and never affects which covers are writte
 - If a single file fails, only that game is skipped (its backup is put straight
   back) and the run continues; failures are listed at the end.
 - **To undo:** use **Restore** in the app, or
-  `node steam-bg-to-widecover.js --restore <backup-name> --apply`.
+  `npm run cli -- --restore <backup-name> --apply`.
 
 ## Notes
 
@@ -143,10 +149,15 @@ shows as `(unknown)`; this is cosmetic and never affects which covers are writte
 ## Layout
 
 ```
-src/core.js               shared logic (discovery, planning, copying, restore)
-steam-bg-to-widecover.js  CLI wrapper
-electron/main.js          app window + IPC
-electron/preload.cjs      renderer bridge
-electron/worker.js        runs the scan off the UI thread
-ui/                       the single-page interface
+src/core.ts                          shared logic (discovery, planning, copying, restore)
+src/cli.ts                           CLI
+src/electron/main.ts                 app window + IPC (launch-at-login, worker)
+src/electron/preload.ts              renderer bridge (window.steamAPI)
+src/electron/worker.ts               scan off the UI thread
+src/electron/settings.ts             persisted preferences
+src/electron/renderer/               React UI (Vite)
+  src/components/                    shared controls (Button, Field, SwitchField, …)
+  src/features/main|settings|log     the three tabs
+scripts/                             electron build, version sync, git tags
+.github/workflows/ci.yml             lint, test, package, GitHub Release
 ```

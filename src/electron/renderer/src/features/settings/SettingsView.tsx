@@ -1,10 +1,12 @@
 import { Button } from "../../components/Button";
+import { ConfirmPopover } from "../../components/ConfirmPopover";
+import { DangerZone } from "../../components/DangerZone";
 import { Field } from "../../components/Field";
+import { ScrollArea } from "../../components/ScrollArea";
 import { SelectMenu } from "../../components/SelectMenu";
 import { SettingsGroup } from "../../components/SettingsGroup";
 import { SwitchField } from "../../components/SwitchField";
 import { TextInput } from "../../components/TextInput";
-import { ScrollArea } from "../../components/ScrollArea";
 import type { AccountInfo, AppSettings } from "../../types";
 import "./SettingsView.scss";
 
@@ -107,8 +109,8 @@ export function SettingsView({
             </Button>
           </div>
           <p className="hint">
-            Your own images. The game's appid must appear in each filename, e.g. portal2-1222140.jpg.
-            These override Steam's hero art.
+            Your own images. The game's appid must appear in each filename, e.g.
+            portal2-1222140.jpg. These override Steam's hero art.
           </p>
         </Field>
         <SwitchField
@@ -130,6 +132,28 @@ export function SettingsView({
           Registers the installed app as a login item on Windows and macOS. Has no effect while
           running from source (`npm start`).
         </p>
+        <DangerZone description="Writes wide covers for your library as soon as the app opens — no Preview, no extra click. Existing covers are backed up first. Combined with “Start automatically” this runs at every sign-in.">
+          {settings.applyOnStartup ? (
+            <SwitchField
+              id="applyOnStartup"
+              label="Apply covers automatically on startup"
+              checked={settings.applyOnStartup}
+              onChange={(applyOnStartup) => onPatch({ applyOnStartup })}
+            />
+          ) : (
+            <ConfirmPopover
+              trigger="Enable auto-apply on startup"
+              triggerVariant="danger"
+              disabled={busy}
+              title="Apply covers every time the app starts?"
+              description="This writes files without asking. Existing wide covers are backed up, but you will not get a preview first."
+              confirmLabel="Enable"
+              confirmVariant="danger"
+              align="start"
+              onConfirm={() => onPatch({ applyOnStartup: true })}
+            />
+          )}
+        </DangerZone>
       </SettingsGroup>
     </ScrollArea>
   );

@@ -31,7 +31,7 @@ export default defineConfig({
   build: {
     outDir: path.join(root, "dist-electron/renderer"),
     emptyOutDir: true,
-    target: "chrome148",
+    target: "chrome134", // Electron 41 embeds Chrome 134
     modulePreload: { polyfill: false },
   },
 });

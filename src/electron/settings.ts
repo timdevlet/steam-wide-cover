@@ -1,9 +1,9 @@
 // Persist UI preferences next to the packaged app's userData. launchAtLogin is applied by
 // the main process via app.setLoginItemSettings (see main.ts).
 
-import { app } from "electron";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { app } from "electron";
 
 export interface AppSettings {
   steamPath: string;
@@ -15,6 +15,8 @@ export interface AppSettings {
   apply: boolean;
   // When true, the app is registered as an OS login item (Windows/macOS) and starts at sign-in.
   launchAtLogin: boolean;
+  // When true, Apply runs by itself as soon as the app opens (writes covers, no prompt).
+  applyOnStartup: boolean;
 }
 
 const DEFAULTS: AppSettings = {
@@ -26,6 +28,7 @@ const DEFAULTS: AppSettings = {
   skipExisting: false,
   apply: false,
   launchAtLogin: false,
+  applyOnStartup: false,
 };
 
 function settingsPath(): string {
@@ -44,6 +47,8 @@ function coerce(raw: unknown): AppSettings {
     apply: typeof obj.apply === "boolean" ? obj.apply : DEFAULTS.apply,
     launchAtLogin:
       typeof obj.launchAtLogin === "boolean" ? obj.launchAtLogin : DEFAULTS.launchAtLogin,
+    applyOnStartup:
+      typeof obj.applyOnStartup === "boolean" ? obj.applyOnStartup : DEFAULTS.applyOnStartup,
   };
 }
 

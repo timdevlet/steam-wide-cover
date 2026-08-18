@@ -156,7 +156,8 @@ export function candidateSteamRoots() {
   }
   if (process.platform === "win32") {
     const roots = [];
-    if (process.env["ProgramFiles(x86)"]) roots.push(path.join(process.env["ProgramFiles(x86)"], "Steam"));
+    if (process.env["ProgramFiles(x86)"])
+      roots.push(path.join(process.env["ProgramFiles(x86)"], "Steam"));
     if (process.env.ProgramFiles) roots.push(path.join(process.env.ProgramFiles, "Steam"));
     if (process.env.LOCALAPPDATA) roots.push(path.join(process.env.LOCALAPPDATA, "Steam"));
     roots.push("C:\\Program Files (x86)\\Steam");
@@ -173,7 +174,8 @@ export function candidateSteamRoots() {
 
 export function findSteamRoot(override?: string | null): string | null {
   if (override) {
-    if (!isDir(override)) throw new UserError(`Steam path does not exist or is not a directory: ${override}`);
+    if (!isDir(override))
+      throw new UserError(`Steam path does not exist or is not a directory: ${override}`);
     return override;
   }
   for (const c of candidateSteamRoots()) {
@@ -220,7 +222,8 @@ export function resolveAccounts(
   opts: { account?: string | null; allAccounts?: boolean },
 ): string[] {
   const all = listAccounts(steamRoot);
-  if (all.length === 0) throw new UserError(`No userdata accounts found under ${path.join(steamRoot, "userdata")}.`);
+  if (all.length === 0)
+    throw new UserError(`No userdata accounts found under ${path.join(steamRoot, "userdata")}.`);
 
   if (opts.account) {
     const wanted = String(opts.account);
@@ -234,7 +237,7 @@ export function resolveAccounts(
 
   throw new UserError(
     `Multiple Steam accounts found: ${all.join(", ")}.\n` +
-    `Pick one with --account <id>, or use --all-accounts to apply to all.`
+      `Pick one with --account <id>, or use --all-accounts to apply to all.`,
   );
 }
 
@@ -260,7 +263,10 @@ export function discoverCacheHeroes(
       const appid = entry.name;
       if (heroes.has(appid)) continue;
       for (const name of readdirSafe(path.join(cacheDir, appid))) {
-        if (path.basename(name, path.extname(name)).toLowerCase() === "library_hero" && isImage(name)) {
+        if (
+          path.basename(name, path.extname(name)).toLowerCase() === "library_hero" &&
+          isImage(name)
+        ) {
           heroes.set(appid, path.join(cacheDir, appid, name));
           break;
         }
@@ -332,14 +338,21 @@ export function discoverFolderCovers(
 ): { covers: Map<string, { file: string; name: string }>; unmatched: string[] } {
   const covers = new Map<string, { file: string; name: string }>();
   const unmatched: string[] = [];
-  for (const entry of readdirSafe(coversDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const entry of readdirSafe(coversDir, { withFileTypes: true }).sort((a, b) =>
+    a.name.localeCompare(b.name),
+  )) {
     if (!entry.isFile() || !isImage(entry.name)) continue;
-    const groups = (path.basename(entry.name, path.extname(entry.name)).match(/\d+/g) || [])
-      .filter((g) => known.has(g));
-    if (groups.length === 0) { unmatched.push(entry.name); continue; }
+    const groups = (path.basename(entry.name, path.extname(entry.name)).match(/\d+/g) || []).filter(
+      (g) => known.has(g),
+    );
+    if (groups.length === 0) {
+      unmatched.push(entry.name);
+      continue;
+    }
     groups.sort((a, b) => b.length - a.length); // prefer the longest known appid
     const appid = groups[0];
-    if (!covers.has(appid)) covers.set(appid, { file: path.join(coversDir, entry.name), name: entry.name });
+    if (!covers.has(appid))
+      covers.set(appid, { file: path.join(coversDir, entry.name), name: entry.name });
   }
   return { covers, unmatched };
 }
@@ -350,7 +363,8 @@ export function coversFolderAppidCandidates(coversDir: string): Set<string> {
   const out = new Set<string>();
   for (const entry of readdirSafe(coversDir, { withFileTypes: true })) {
     if (!entry.isFile() || !isImage(entry.name)) continue;
-    for (const g of path.basename(entry.name, path.extname(entry.name)).match(/\d+/g) || []) out.add(g);
+    for (const g of path.basename(entry.name, path.extname(entry.name)).match(/\d+/g) || [])
+      out.add(g);
   }
   return out;
 }
@@ -390,8 +404,11 @@ export function listLibraryPaths(steamRoot: string): string[] {
       continue;
     }
     const re = /"path"\s+"((?:[^"\\]|\\.)*)"/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(text)) !== null) paths.add(unescapeVdf(m[1] ?? ""));
+    let m = re.exec(text);
+    while (m !== null) {
+      paths.add(unescapeVdf(m[1] ?? ""));
+      m = re.exec(text);
+    }
     break; // first existing file wins
   }
   return [...paths];
@@ -574,7 +591,7 @@ export function resolveNames(
 
 export function timestamp(d = new Date()): string {
   // Avoid Date formatting locale issues; produce YYYYMMDD-HHMMSS.
-  const p = (n, w = 2) => String(n).padStart(w, "0");
+  const p = (n: number, w = 2) => String(n).padStart(w, "0");
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
@@ -634,7 +651,7 @@ export function planAccount(
 
     items.push({
       appid,
-      name: (names && names.get(appid)) || null,
+      name: names?.get(appid) || null,
       src,
       dest,
       existing,
@@ -671,14 +688,28 @@ function copyAtomic(src: string, dest: string): void {
     fs.copyFileSync(src, tmp);
     fs.renameSync(tmp, dest);
   } catch (err) {
-    try { fs.rmSync(tmp, { force: true }); } catch { /* best effort */ }
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      /* best effort */
+    }
     throw err;
   }
 }
 
-export function executeAccount(plan: AccountPlan, opts: RunOpts, hooks: RunHooks = {}): ExecuteResult {
+export function executeAccount(
+  plan: AccountPlan,
+  opts: RunOpts,
+  hooks: RunHooks = {},
+): ExecuteResult {
   const { onProgress, onLog } = hooks;
-  const result: ExecuteResult = { written: 0, skipped: 0, backedUp: 0, backupDir: null, errors: [] };
+  const result: ExecuteResult = {
+    written: 0,
+    skipped: 0,
+    backedUp: 0,
+    backupDir: null,
+    errors: [],
+  };
   if (!opts.apply) return result;
 
   const backupDir = path.join(plan.gridDir, `${BACKUP_PREFIX}${timestamp()}`);
@@ -731,7 +762,13 @@ export function executeAccount(plan: AccountPlan, opts: RunOpts, hooks: RunHooks
 
   if (result.backedUp > 0) result.backupDir = backupDir;
   // An empty backup folder would confuse the restore list.
-  else { try { fs.rmdirSync(backupDir); } catch { /* never created, or not empty */ } }
+  else {
+    try {
+      fs.rmdirSync(backupDir);
+    } catch {
+      /* never created, or not empty */
+    }
+  }
 
   return result;
 }
@@ -768,7 +805,11 @@ export function restoreBackup(
   backupName: string,
   opts: { apply?: boolean } = {},
 ): RestoreResult {
-  if (!backupName || !backupName.startsWith(BACKUP_PREFIX) || backupName.includes("/") || backupName.includes("\\")) {
+  if (
+    !backupName?.startsWith(BACKUP_PREFIX) ||
+    backupName.includes("/") ||
+    backupName.includes("\\")
+  ) {
     throw new UserError(`Not a wide-cover backup folder name: ${backupName}`);
   }
   const gridDir = gridDirFor(steamRoot, accountId);
@@ -786,7 +827,9 @@ export function restoreBackup(
 
   for (const name of files) {
     const appid = path.basename(name, path.extname(name));
-    const current = (gridIndex.covers.get(appid) || []).filter((f) => !sameFile(f, path.join(backupDir, name)));
+    const current = (gridIndex.covers.get(appid) || []).filter(
+      (f) => !sameFile(f, path.join(backupDir, name)),
+    );
     result.items.push({ appid, file: name, replaces: current.map((f) => path.basename(f)) });
     if (!opts.apply) continue;
     try {
@@ -803,7 +846,11 @@ export function restoreBackup(
   }
 
   if (opts.apply && result.errors.length === 0) {
-    try { fs.rmdirSync(backupDir); } catch { /* not empty — keep it */ }
+    try {
+      fs.rmdirSync(backupDir);
+    } catch {
+      /* not empty — keep it */
+    }
   }
   return result;
 }
@@ -828,13 +875,17 @@ function formatPlanLines(plan: AccountPlan): [string, LogLevel][] {
     for (const it of plan.items) {
       const tag = ACTION_LABEL[it.action].padEnd(13);
       const rawName = it.name || "(unknown)";
-      const name = (rawName.length > 30 ? rawName.slice(0, 29) + "…" : rawName).padEnd(30);
+      const name = (rawName.length > 30 ? `${rawName.slice(0, 29)}…` : rawName).padEnd(30);
       // For a folder cover, show the matched image filename; src.file points into the
       // covers folder, so its basename is exactly the image the user dropped in.
-      const srcLabel = it.src.kind === "folder-cover"
-        ? `folder: ${path.basename(it.src.file)}`
-        : it.src.kind.padEnd(11);
-      lines.push([`  ${tag} appid ${it.appid.padEnd(8)} ${name} ${srcLabel} -> ${path.basename(it.dest)}`, "item"]);
+      const srcLabel =
+        it.src.kind === "folder-cover"
+          ? `folder: ${path.basename(it.src.file)}`
+          : it.src.kind.padEnd(11);
+      lines.push([
+        `  ${tag} appid ${it.appid.padEnd(8)} ${name} ${srcLabel} -> ${path.basename(it.dest)}`,
+        "item",
+      ]);
     }
     const c = countActions(plan.items);
     const skipped = c["skip-existing"] + c["skip-same"] + c["skip-format"];
@@ -843,11 +894,17 @@ function formatPlanLines(plan: AccountPlan): [string, LogLevel][] {
       "info",
     ]);
     if (c["skip-format"] > 0) {
-      lines.push([`  (${c["skip-format"]} background(s) skipped: Steam only reads .png/.jpg wide covers)`, "warn"]);
+      lines.push([
+        `  (${c["skip-format"]} background(s) skipped: Steam only reads .png/.jpg wide covers)`,
+        "warn",
+      ]);
     }
   }
   if (plan.unmatchedCovers.length) {
-    lines.push([`  (${plan.unmatchedCovers.length} image(s) in the covers folder matched no game in your library)`, "warn"]);
+    lines.push([
+      `  (${plan.unmatchedCovers.length} image(s) in the covers folder matched no game in your library)`,
+      "warn",
+    ]);
   }
   return lines;
 }
@@ -858,33 +915,40 @@ function formatPlanLines(plan: AccountPlan): [string, LogLevel][] {
 // opts: { apply, steam, account, allAccounts, game, skipExisting, coversDir }
 export function run(opts: RunOpts, hooks: RunHooks = {}): RunResult {
   const { onLog = () => {}, onProgress } = hooks;
-  const log = (m, level = "info") => onLog(m, level);
+  const log = (m: string, level: LogLevel = "info") => onLog(m, level);
 
   const steamRoot = findSteamRoot(opts.steam);
   if (!steamRoot) {
     throw new UserError(
       "Could not find a Steam installation in any of the usual locations:\n" +
-      candidateSteamRoots().map((c) => `  - ${c}`).join("\n") +
-      "\n\nIf Steam is installed elsewhere, set the Steam folder explicitly."
+        candidateSteamRoots()
+          .map((c) => `  - ${c}`)
+          .join("\n") +
+        "\n\nIf Steam is installed elsewhere, set the Steam folder explicitly.",
     );
   }
   log(`Steam found at: ${steamRoot}`);
 
   if (opts.coversDir) {
-    if (!isDir(opts.coversDir)) throw new UserError(`Covers path does not exist or is not a directory: ${opts.coversDir}`);
+    if (!isDir(opts.coversDir))
+      throw new UserError(`Covers path does not exist or is not a directory: ${opts.coversDir}`);
     log(`Wide-background folder: ${opts.coversDir}`);
   }
 
   const accounts = resolveAccounts(steamRoot, opts);
   log(`Accounts: ${accounts.join(", ")}`);
-  log(opts.apply ? "Mode: APPLY (writing files)" : "Mode: dry-run (no changes)", opts.apply ? "warn" : "info");
+  log(
+    opts.apply ? "Mode: APPLY (writing files)" : "Mode: dry-run (no changes)",
+    opts.apply ? "warn" : "info",
+  );
 
   // Resolve names only for the appids we actually reference — hero-art appids across
   // all accounts plus any appid named in the covers folder — so the lookup stays fast
   // and so appinfo validates which covers-folder numbers are real appids.
   const wanted = new Set(discoverCacheHeroes(steamRoot).keys());
   for (const accountId of accounts) {
-    for (const appid of readGridIndex(gridDirFor(steamRoot, accountId)).heroes.keys()) wanted.add(appid);
+    for (const appid of readGridIndex(gridDirFor(steamRoot, accountId)).heroes.keys())
+      wanted.add(appid);
   }
   if (opts.coversDir) {
     for (const g of coversFolderAppidCandidates(opts.coversDir)) wanted.add(g);
@@ -898,11 +962,16 @@ export function run(opts: RunOpts, hooks: RunHooks = {}): RunResult {
 
   for (const accountId of accounts) {
     const plan = planAccount(steamRoot, accountId, opts, names);
-    log(`\nAccount ${accountId}  (grid: ${path.relative(steamRoot, plan.gridDir) || plan.gridDir})`);
+    log(
+      `\nAccount ${accountId}  (grid: ${path.relative(steamRoot, plan.gridDir) || plan.gridDir})`,
+    );
     for (const [line, level] of formatPlanLines(plan)) log(line, level);
 
     if (opts.game && plan.items.length === 0) {
-      log(`  appid ${opts.game} has no background available (cached hero, custom hero, or covers-folder match).`, "warn");
+      log(
+        `  appid ${opts.game} has no background available (cached hero, custom hero, or covers-folder match).`,
+        "warn",
+      );
     }
 
     const res = executeAccount(plan, opts, { onProgress, onLog });
@@ -915,8 +984,10 @@ export function run(opts: RunOpts, hooks: RunHooks = {}): RunResult {
   }
 
   if (opts.apply) {
-    log(`\nDone. Wrote ${totals.written} wide cover(s), skipped ${totals.skipped}, backed up ${totals.backedUp} existing file(s).`,
-      errors.length ? "warn" : "success");
+    log(
+      `\nDone. Wrote ${totals.written} wide cover(s), skipped ${totals.skipped}, backed up ${totals.backedUp} existing file(s).`,
+      errors.length ? "warn" : "success",
+    );
     if (errors.length) log(`${errors.length} item(s) failed and were left unchanged.`, "error");
     if (backupDirs.length) {
       log("Backups saved to:");

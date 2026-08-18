@@ -20,6 +20,9 @@ const TABS = [
   { value: "logs", label: "Logs" },
 ] as const;
 
+// Survives React Strict Mode's remount, which would otherwise auto-apply twice in dev.
+let startupApplyStarted = false;
+
 export default function App() {
   const [view, setView] = useState<View>("main");
   const [version, setVersion] = useState("");
@@ -48,34 +51,85 @@ export default function App() {
     setLogs((prev) => [...prev, { id, message, level }]);
   }, []);
 
-  const detect = useCallback(
-    async (steamPath: string, preferredAccount?: string) => {
-      setStatus("Looking for Steam…");
+  const detect = useCallback(async (steamPath: string, preferredAccount?: string) => {
+    setStatus("Looking for Steam…");
+    setStatusKind("busy");
+    const res = await api.detectSteam(steamPath.trim() || null);
+    if (!res.ok) {
+      setSteamRoot(null);
+      setAccounts([]);
+      setSteamHint(res.error);
+      setSteamOk(false);
+      setStatus("Steam not found");
+      setStatusKind("bad");
+      return null;
+    }
+    setSteamRoot(res.steamRoot);
+    setAccounts(res.accounts);
+    setSteamHint(res.autoDetected ? `Auto-detected: ${res.steamRoot}` : res.steamRoot);
+    setSteamOk(true);
+    const wanted =
+      res.accounts.find((a) => a.id === preferredAccount)?.id ?? res.accounts[0]?.id ?? "";
+    if (wanted && wanted !== preferredAccount) {
+      const next = await api.saveSettings({ account: wanted });
+      if (next.ok) setSettings((s) => (s ? { ...s, account: wanted } : s));
+    }
+    setStatus(res.accounts.length <= 1 ? "Ready" : `Ready — ${res.accounts.length} accounts found`);
+    setStatusKind("");
+    return wanted || null;
+  }, []);
+
+  const runWith = useCallback(
+    async (s: AppSettings, apply: boolean) => {
+      cancelled.current = false;
+      setBusy(true);
+      setRunResult(null);
+      setRestoreResult(null);
+      setProgress(apply ? { done: 0, total: 1 } : null);
+      setLogs([]);
+      logId.current = 0;
+      setView("logs");
+      setStatus(apply ? "Applying…" : "Scanning your library…");
       setStatusKind("busy");
-      const res = await api.detectSteam(steamPath.trim() || null);
+
+      const res = await api.run({
+        apply,
+        steam: s.steamPath.trim() || null,
+        account: s.allAccounts ? null : s.account || null,
+        allAccounts: s.allAccounts,
+        game: s.game.trim() || null,
+        skipExisting: s.skipExisting,
+        coversDir: s.coversDir.trim() || null,
+      });
+
+      if (cancelled.current) return;
+      setBusy(false);
+      setProgress(null);
+
       if (!res.ok) {
-        setSteamRoot(null);
-        setAccounts([]);
-        setSteamHint(res.error);
-        setSteamOk(false);
-        setStatus("Steam not found");
+        setStatus(res.error.split("\n")[0] ?? res.error);
         setStatusKind("bad");
+        appendLog(res.error, "error");
         return;
       }
-      setSteamRoot(res.steamRoot);
-      setAccounts(res.accounts);
-      setSteamHint(res.autoDetected ? `Auto-detected: ${res.steamRoot}` : res.steamRoot);
-      setSteamOk(true);
-      const wanted =
-        res.accounts.find((a) => a.id === preferredAccount)?.id ?? res.accounts[0]?.id ?? "";
-      if (wanted && wanted !== preferredAccount) {
-        const next = await api.saveSettings({ account: wanted });
-        if (next.ok) setSettings((s) => (s ? { ...s, account: wanted } : s));
+
+      setRunResult(res.result);
+      setView("main");
+      const totals = res.result.totals;
+      const failed = res.result.errors.length;
+      if (failed) {
+        setStatus(`Finished with ${failed} failure(s) — see the Logs tab.`);
+        setStatusKind("bad");
+      } else if (apply) {
+        setStatus(`Done. Wrote ${totals.written} wide cover(s). Fully restart Steam to see them.`);
+        setStatusKind("good");
+        await detect(s.steamPath, s.account);
+      } else {
+        setStatus(`Preview complete — ${totals.written} new, see the plan below.`);
+        setStatusKind("");
       }
-      setStatus(res.accounts.length <= 1 ? "Ready" : `Ready — ${res.accounts.length} accounts found`);
-      setStatusKind("");
     },
-    [],
+    [appendLog, detect],
   );
 
   useEffect(() => {
@@ -83,9 +137,18 @@ export default function App() {
       const [ver, saved] = await Promise.all([api.getAppVersion(), api.getSettings()]);
       setVersion(ver);
       setSettings(saved);
-      await detect(saved.steamPath, saved.account);
+      const account = await detect(saved.steamPath, saved.account);
+      if (!saved.applyOnStartup || startupApplyStarted) return;
+      if (!saved.allAccounts && !account) {
+        setStatus("Auto-apply skipped — no Steam account found.");
+        setStatusKind("bad");
+        return;
+      }
+      startupApplyStarted = true;
+      appendLog("Auto-apply on startup is enabled — writing covers.", "warn");
+      await runWith({ ...saved, account: account ?? saved.account }, true);
     })();
-  }, [detect]);
+  }, [appendLog, detect, runWith]);
 
   useEffect(() => {
     return api.onRunEvent((msg) => {
@@ -107,53 +170,7 @@ export default function App() {
 
   const onRun = async () => {
     if (!settings || busy) return;
-    cancelled.current = false;
-    setBusy(true);
-    setRunResult(null);
-    setRestoreResult(null);
-    setProgress(settings.apply ? { done: 0, total: 1 } : null);
-    setLogs([]);
-    logId.current = 0;
-    setView("logs");
-    setStatus(settings.apply ? "Applying…" : "Scanning your library…");
-    setStatusKind("busy");
-
-    const res = await api.run({
-      apply: settings.apply,
-      steam: settings.steamPath.trim() || null,
-      account: settings.allAccounts ? null : settings.account || null,
-      allAccounts: settings.allAccounts,
-      game: settings.game.trim() || null,
-      skipExisting: settings.skipExisting,
-      coversDir: settings.coversDir.trim() || null,
-    });
-
-    if (cancelled.current) return;
-    setBusy(false);
-    setProgress(null);
-
-    if (!res.ok) {
-      setStatus(res.error.split("\n")[0] ?? res.error);
-      setStatusKind("bad");
-      appendLog(res.error, "error");
-      return;
-    }
-
-    setRunResult(res.result);
-    setView("main");
-    const totals = res.result.totals;
-    const failed = res.result.errors.length;
-    if (failed) {
-      setStatus(`Finished with ${failed} failure(s) — see the Logs tab.`);
-      setStatusKind("bad");
-    } else if (settings.apply) {
-      setStatus(`Done. Wrote ${totals.written} wide cover(s). Fully restart Steam to see them.`);
-      setStatusKind("good");
-      await detect(settings.steamPath, settings.account);
-    } else {
-      setStatus(`Preview complete — ${totals.written} new, see the plan below.`);
-      setStatusKind("");
-    }
+    await runWith(settings, settings.apply);
   };
 
   const onCancel = async () => {
@@ -191,9 +208,7 @@ export default function App() {
       setStatusKind("good");
       await detect(settings.steamPath, settings.account);
     } else {
-      setStatus(
-        `${res.result.items.length} file(s) would be restored — confirm to proceed.`,
-      );
+      setStatus(`${res.result.items.length} file(s) would be restored — confirm to proceed.`);
       setStatusKind("busy");
     }
   };

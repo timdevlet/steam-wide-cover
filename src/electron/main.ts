@@ -1,13 +1,12 @@
 // Electron main process: window, native dark theme, and the IPC surface for the UI.
 // The scan runs in a forked worker so a long library pass never freezes the window.
 
-import { fork, type ChildProcess } from "node:child_process";
+import { type ChildProcess, fork } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from "electron";
 import {
-  UserError,
   accountLabel,
   candidateSteamRoots,
   clearCaches,
@@ -16,6 +15,7 @@ import {
   listAccounts,
   listBackups,
   restoreBackup,
+  UserError,
 } from "../core.js";
 import { type AppSettings, getSettings, saveSettings } from "./settings.js";
 
@@ -24,7 +24,8 @@ const BACKGROUND = "#0d1117";
 
 const appVersion = (() => {
   try {
-    return JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")).version as string;
+    return JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"))
+      .version as string;
   } catch {
     return app.getVersion();
   }
@@ -103,7 +104,7 @@ function workerScript(): string {
 let worker: ChildProcess | null = null;
 
 function runInWorker(
-  payload: unknown,
+  payload: { action: string; opts: unknown },
   onEvent: (msg: unknown) => void,
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -122,12 +123,15 @@ function runInWorker(
       fn(value);
     };
 
-    worker.on("message", (msg: { type?: string; result?: unknown; message?: string; userError?: boolean }) => {
-      if (msg.type === "done") finish(resolve, msg.result);
-      else if (msg.type === "error") {
-        finish(reject, Object.assign(new Error(msg.message), { userError: msg.userError }));
-      } else onEvent(msg);
-    });
+    worker.on(
+      "message",
+      (msg: { type?: string; result?: unknown; message?: string; userError?: boolean }) => {
+        if (msg.type === "done") finish(resolve, msg.result);
+        else if (msg.type === "error") {
+          finish(reject, Object.assign(new Error(msg.message), { userError: msg.userError }));
+        } else onEvent(msg);
+      },
+    );
     worker.on("error", (err) => finish(reject, err));
     worker.on("exit", (code) => {
       if (!settled) finish(reject, new Error(`Worker exited unexpectedly (code ${code}).`));
@@ -180,7 +184,9 @@ app.whenReady().then(async () => {
       const steamRoot = findSteamRoot(override);
       if (!steamRoot) {
         return fail(
-          new UserError("No Steam installation found in the usual places. Pick the Steam folder manually."),
+          new UserError(
+            "No Steam installation found in the usual places. Pick the Steam folder manually.",
+          ),
         );
       }
       const accounts = listAccounts(steamRoot).map((id) => ({
